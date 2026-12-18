@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>FedEx Pixel Express - Share</title>
+    <style>
+        * { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; box-sizing: border-box; }
+        body { margin: 0; padding: 0; background-color: #0d0b18; color: #fff; font-family: 'Courier New', Courier, monospace; overflow: hidden; height: 100vh; width: 100vw; display: flex; flex-direction: column; }
+        #header { text-align: center; padding: 10px; z-index: 20; position: absolute; top: 0; width: 100%; pointer-events: none; }
+        h2 { color: #ff6600; margin: 0; font-size: 1.4rem; text-shadow: 2px 2px 0 #000; }
+        #game-container { position: relative; flex-grow: 1; width: 100%; }
+        canvas { display: block; image-rendering: pixelated; width: 100%; height: 100%; position: absolute; top: 0; left: 0; }
+        #btn-container { position: absolute; bottom: 20px; left: 0; width: 100%; text-align: center; z-index: 30; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+        button { padding: 15px 30px; background-color: #ff6600; color: #fff; border: 3px solid #fff; font-weight: bold; font-size: 16px; font-family: inherit; cursor: pointer; border-radius: 8px; box-shadow: 4px 4px 0 #000; }
+        button#shareBtn { background-color: #4a154b; border-color: #ff6600; }
+    </style>
+</head>
+<body>
+    <div id="header">
+        <h2>📦 FedEx Pixel Express</h2>
+        <div id="score-display" style="color: #fff; font-weight: bold; font-size: 14px; margin-top:5px; visibility:hidden;">PUNTOS: 0</div>
+    </div>
+    <div id="game-container"><canvas id="canvas"></canvas></div>
+    <div id="btn-container">
+        <button id="mainBtn" onclick="handleButtonClick()">¡Cargar Paquetes e Iniciar!</button>
+        <button id="shareBtn" style="display:none;" onclick="shareGame()">Compartir Récord 📤</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const mainBtn = document.getElementById('mainBtn');
+        const shareBtn = document.getElementById('shareBtn');
+        const scoreDisplay = document.getElementById('score-display');
+        
+        // --- 1. AQUÍ CAMBIA ESTE LINK CUANDO PUBLIQUES TU JUEGO ---
+        const urlJuego = 'https://codepen.io/tu-usuario/pen/tu-codigo'; 
+
+        let scaleFactor = 1;
+        function resizeGame() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            scaleFactor = canvas.width / 400;
+        }
+        window.addEventListener('resize', resizeGame);
+        resizeGame();
+
+        let gameState = 'INTRO', frame = 0, score = 0, isInvincible = false, invincibilityTimer = 0, groundY = 0;
+        let introAnimationProgress = 0, workerX = 0, showMissionPanel = true;
+
+        const truck = { x: 0, y: 0, logicalWidth: 60, logicalHeight: 35, width: 0, height: 0, dy: 0, gravity: 0, jumpPower: 0, isGrounded: true };
+        const obstacles = [];
+
+        function initEntities() {
+            groundY = canvas.height * 0.85;
+            truck.gravity = 1.3 * scaleFactor;
+            truck.jumpPower = -17.5 * scaleFactor;
+            truck.width = truck.logicalWidth * scaleFactor;
+            truck.height = truck.logicalHeight * scaleFactor;
+            truck.x = 60 * scaleFactor;
+            truck.y = groundY - truck.height;
+            score = 0; frame = 0; obstacles.length = 0;
+            isInvincible = false; invincibilityTimer = 0;
+            scoreDisplay.innerText = "PUNTOS: 0";
+            showMissionPanel = true;
+        }
+        initEntities();
+
+        // --- FUNCIONES DE COMPARTIR ---
+        function shareGame() {
+            if (navigator.share) {
+                navigator.share({
+                    title: '¡FedEx Pixel Express!',
+                    text: `¡Logré ${score} puntos en FedEx Pixel Express! ¿Puedes superarme?`,
+                    url: urlJuego
+                }).catch(console.error);
+            } else {
+                alert('Copia este enlace para compartir: ' + urlJuego);
+            }
+        }
+
+        // --- DIBUJO ---
+        function drawPixelTruck(x, y, inv) {
+            ctx.fillStyle = '#000'; ctx.fillRect(x - 2, y - 2, truck.width + 4, truck.height + 4);
+            ctx.fillStyle = inv ? '#0f0' : '#4a154b'; ctx.fillRect(x, y, truck.width * 0.7, truck.height);
+            ctx.fillStyle = inv ? '#8f8' : '#fff'; ctx.fillRect(x + truck.width * 0.7, y + truck.height * 0.15, truck.width * 0.3, truck.height * 0.85);
+            ctx.fillStyle = '#222'; ctx.fillRect(x + truck.width * 0.78, y + truck.height * 0.25, truck.width * 0.15, truck.height * 0.3);
+            ctx.fillStyle = '#ff6600'; ctx.fillRect(x + truck.width * 0.6, y + truck.height * 0.45, truck.width * 0.1, truck.height * 0.5);
+            ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.floor(11*scaleFactor)}px monospace`; ctx.fillText('FedEx', x + truck.width * 0.1, y + truck.height * 0.55);
+            ctx.fillStyle = '#111'; ctx.fillRect(x + truck.width*0.15, y + truck.height - 4, truck.width*0.15, 8); ctx.fillRect(x + truck.width*0.65, y + truck.height - 4, truck.width*0.15, 8);
+        }
+
+        function drawWorker(x, y) {
+            let w = 10 * scaleFactor; let h = 25 * scaleFactor;
+            ctx.fillStyle = '#ff6600'; ctx.fillRect(x - 2, y, w + 4, h * 0.2);
+            ctx.fillStyle = '#f1c27d'; ctx.fillRect(x, y + h * 0.2, w, h * 0.25);
+            ctx.fillStyle = '#4a154b'; ctx.fillRect(x, y + h * 0.45, w, h * 0.3);
+            ctx.fillStyle = '#333'; ctx.fillRect(x, y + h * 0.75, w, h * 0.25);
+        }
+
+        function drawBoxSprite(x, y, w, inv) {
+            ctx.fillStyle = inv ? '#0f0' : '#d2b48c'; ctx.fillRect(x, y, w, w);
+            ctx.fillStyle = inv ? '#2f2' : '#8b4513'; ctx.fillRect(x + w * 0.4, y, w * 0.2, w);
+            ctx.fillStyle = inv ? '#fff' : '#4a154b'; ctx.font = `bold ${Math.floor(8*scaleFactor)}px monospace`; ctx.fillText('FedEx', x + w * 0.1, y + w * 0.6);
+        }
+
+        function drawBackground(progress) {
+            const r = Math.floor(20 + 220 * progress); const g = Math.floor(15 + 220 * progress); const b = Math.floor(40 + 215 * progress);
+            ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        function drawGround(isIntro) {
+            ctx.fillStyle = '#222'; ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+            ctx.fillStyle = '#ffaa00';
+            let speed = isIntro ? 0 : (frame * 5 * scaleFactor) % (40 * scaleFactor);
+            for (let i = -40 * scaleFactor; i < canvas.width + 40 * scaleFactor; i += 40 * scaleFactor) {
+                ctx.fillRect(i - speed, groundY + 15 * scaleFactor, 18 * scaleFactor, 4 * scaleFactor);
+            }
+        }
+
+        function runIntro() {
+            drawBackground(0); drawGround(true);
+            if (showMissionPanel) {
+                ctx.fillStyle = 'rgba(74, 21, 75, 0.9)'; ctx.fillRect(canvas.width*0.1, canvas.height*0.2, canvas.width*0.8, canvas.height*0.35);
+                ctx.fillStyle = '#ff6600'; ctx.font = `bold ${Math.floor(18*scaleFactor)}px monospace`; ctx.fillText('MISIÓN: CDMX Express', canvas.width*0.2, canvas.height*0.28);
+                ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.floor(12*scaleFactor)}px monospace`; ctx.fillText('De QRO ➔ CDMX.', canvas.width*0.2, canvas.height*0.35);
+                return;
+            }
+            if (gameState === 'ANIMATING_INTRO') {
+                introAnimationProgress += 0.005;
+                ctx.fillStyle = '#ff6600'; ctx.fillRect(20*scaleFactor, groundY - 80*scaleFactor, 80*scaleFactor, 30*scaleFactor);
+                ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.floor(12*scaleFactor)}px monospace`; ctx.fillText('QRO', 45*scaleFactor, groundY - 62*scaleFactor);
+                drawPixelTruck(canvas.width * 0.7, groundY - truck.height, false);
+                for(let i=0; i<3; i++) drawBoxSprite(canvas.width*0.15 + i*20*scaleFactor, groundY-20*scaleFactor, 18*scaleFactor, false);
+                workerX = canvas.width * 0.2 + (canvas.width * 0.5 * Math.abs(Math.sin(introAnimationProgress * Math.PI * 4)));
+                drawWorker(workerX, groundY - 26*scaleFactor);
+                if(Math.sin(introAnimationProgress * Math.PI * 4) < 0.2) drawBoxSprite(workerX + 6*scaleFactor, groundY - 18*scaleFactor, 12*scaleFactor, false);
+                if (introAnimationProgress >= 1) { gameState = 'PLAYING'; mainBtn.parentNode.style.visibility = 'hidden'; scoreDisplay.style.visibility = 'visible'; }
+            }
+        }
+
+        function updateGame() {
+            drawBackground(Math.abs(Math.sin(frame/400))); drawGround(false);
+            if (isInvincible) { invincibilityTimer--; if (invincibilityTimer <= 0) isInvincible = false; }
+            truck.dy += truck.gravity; truck.y += truck.dy;
+            if (truck.y >= groundY - truck.height) { truck.y = groundY - truck.height; truck.dy = 0; truck.isGrounded = true; }
+            drawPixelTruck(truck.x, truck.y, isInvincible && (frame % 10 < 5));
+            if (frame > 100 && frame % 90 === 0) {
+                obstacles.push({ x: canvas.width + 20, y: groundY - 25*scaleFactor, width: 25*scaleFactor, height: 25*scaleFactor, speed: (8 + score / 100) * scaleFactor, immune: Math.random() < 0.2 });
+            }
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let obs = obstacles[i]; obs.x -= obs.speed;
+                drawBoxSprite(obs.x, obs.y, obs.width, obs.immune);
+                if (truck.x + 5*scaleFactor < obs.x + obs.width && truck.x + truck.width - 5*scaleFactor > obs.x && truck.y + 5*scaleFactor < obs.y + obs.height && truck.y + truck.height > obs.y) {
+                    if (obs.immune && !isInvincible) { isInvincible = true; invincibilityTimer = 600; obstacles.splice(i, 1); score += 5; }
+                    else if (!isInvincible) { gameState = 'GAMEOVER'; mainBtn.innerText = '¡Intentar de Nuevo!'; mainBtn.parentNode.style.visibility = 'visible'; shareBtn.style.display = 'block'; }
+                }
+                if (obs.x + obs.width < 0) { obstacles.splice(i, 1); score += 10; scoreDisplay.innerText = `PUNTOS: ${score}`; }
+            }
+            if (isInvincible) { ctx.fillStyle = '#0f0'; ctx.font = `bold ${Math.floor(12*scaleFactor)}px monospace`; ctx.fillText(`INMUNE: ${Math.ceil(invincibilityTimer/60)}s`, 20*scaleFactor, 30*scaleFactor); }
+            frame++;
+        }
+
+        function drawGameOver() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.85)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#ff6600'; ctx.font = `bold ${Math.floor(22*scaleFactor)}px monospace`; ctx.fillText('¡ENTREGA FALLIDA!', canvas.width/2 - 120*scaleFactor, canvas.height/2 - 40);
+            ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.floor(14*scaleFactor)}px monospace`; ctx.fillText(`Paquetes: ${score}`, canvas.width/2 - 60*scaleFactor, canvas.height/2);
+        }
+
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (gameState === 'INTRO' || gameState === 'ANIMATING_INTRO') runIntro();
+            else if (gameState === 'PLAYING') updateGame();
+            else if (gameState === 'GAMEOVER') drawGameOver();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function jump() { if (gameState === 'PLAYING' && truck.isGrounded) { truck.dy = truck.jumpPower; truck.isGrounded = false; } }
+        function handleButtonClick() {
+            if (showMissionPanel) { showMissionPanel = false; return; }
+            if (gameState === 'INTRO') { gameState = 'ANIMATING_INTRO'; introAnimationProgress = 0; mainBtn.parentNode.style.visibility = 'hidden'; }
+            else if (gameState === 'GAMEOVER') { initEntities(); gameState = 'PLAYING'; shareBtn.style.display = 'none'; mainBtn.parentNode.style.visibility = 'hidden'; scoreDisplay.style.visibility = 'visible'; }
+        }
+
+        document.addEventListener('touchstart', (e) => { if (showMissionPanel) { showMissionPanel = false; return; } if (gameState === 'PLAYING') jump(); });
+        window.addEventListener('keydown', (e) => { if (e.code === 'Space') { if (showMissionPanel) { showMissionPanel = false; return; } if (gameState === 'PLAYING') jump(); else handleButtonClick(); } });
+        gameLoop();
+    </script>
+</body>
+</html>
